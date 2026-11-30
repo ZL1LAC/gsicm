@@ -206,3 +206,62 @@ test("source test activity appears in state and clears when acquisition finishes
     await app.close();
   }
 });
+
+test("full-day API creates one thread with 24 hourly jobs visible in state", async () => {
+  const app = await fixture();
+  app.engine.drain = async () => {};
+  try {
+    app.store.put("sources", "day-source", {
+      ...sourceSchema.parse({
+        id: "day-source",
+        name: "Day source",
+        satellite: "Test",
+        region: "Test",
+        enabled: true,
+        transport: "http",
+        location: "http://example.test/{HH}.png",
+        longitude: 0,
+        attribution: "Test",
+      }),
+      validation: {
+        compatible: true,
+        at: new Date().toISOString(),
+        message: "Test",
+      },
+    });
+    app.store.put(
+      "profiles",
+      "day-profile",
+      profileSchema.parse({
+        id: "day-profile",
+        name: "Day profile",
+        enabled: false,
+        projection: "map",
+        sourceIds: ["day-source"],
+        underlay: (await app.read()).underlays[0],
+      }),
+    );
+    const invalid = await app.write("/profiles/day-profile/run", "POST", {
+      day: "2026-02-30",
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await app.read()).jobs.length, 0);
+    const response = await app.write("/profiles/day-profile/run", "POST", {
+      day: "2026-11-20",
+    });
+    assert.equal(response.status, 200);
+    const jobs = await response.json();
+    assert.equal(jobs.length, 24);
+    const state = await app.read();
+    assert.equal(state.jobs.length, 24);
+    assert.ok(
+      state.jobs.every(
+        (job) =>
+          job.batchId === jobs[0].batchId && job.batchDay === "2026-11-20",
+      ),
+    );
+    assert.equal(new Set(state.jobs.map((job) => job.targetTime)).size, 24);
+  } finally {
+    await app.close();
+  }
+});

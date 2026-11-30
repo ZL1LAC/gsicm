@@ -117,6 +117,8 @@ export interface JobSourceProgress {
   message?: string;
 }
 export interface Job {
+  batchId?: string;
+  batchDay?: string;
   id: string;
   profileId: string;
   profileName: string;

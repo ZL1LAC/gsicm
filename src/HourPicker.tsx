@@ -4,10 +4,12 @@ export function HourPicker({
   name,
   onClose,
   onSubmit,
+  onSubmitDay,
 }: {
   name: string;
   onClose: () => void;
   onSubmit: (targetTime: string) => Promise<void>;
+  onSubmitDay: (day: string) => Promise<void>;
 }) {
   const now = new Date();
   const [day, setDay] = useState(now.toISOString().slice(0, 10));
@@ -15,6 +17,7 @@ export function HourPicker({
   const [month, setMonth] = useState(
     () => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
   );
+  const [fullDay, setFullDay] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
@@ -54,8 +57,9 @@ export function HourPicker({
         </button>
       </div>
       <p className="muted">
-        Create a composite using imagery for your selected hour. All times are
-        in UTC.
+        Create one composite for an hour, or 24 composites, one per hour for a
+        selected day. All times are in UTC. Imagery must be available for each
+        hour.
       </p>
       <form
         onSubmit={async (e) => {
@@ -63,7 +67,8 @@ export function HourPicker({
           setPending(true);
           setError("");
           try {
-            await onSubmit(target);
+            if (fullDay) await onSubmitDay(day);
+            else await onSubmit(target);
             onClose();
           } catch (e) {
             setError((e as Error).message);
@@ -73,6 +78,16 @@ export function HourPicker({
         }}
       >
         <fieldset disabled={pending}>
+          <label className="field">
+            <span>Stitch range</span>
+            <select
+              value={fullDay ? "day" : "hour"}
+              onChange={(e) => setFullDay(e.target.value === "day")}
+            >
+              <option value="hour">Single hour</option>
+              <option value="day">Full day — 24 hourly composites</option>
+            </select>
+          </label>
           <div className="picker-columns">
             <section aria-label="Calendar">
               <div className="row month-navigation">
@@ -147,7 +162,7 @@ export function HourPicker({
                 Today
               </button>
             </section>
-            <section aria-label="Hour in UTC">
+            <section aria-label="Hour in UTC" hidden={fullDay}>
               <h3>
                 Hour <span className="muted">UTC</span>
               </h3>
@@ -166,7 +181,7 @@ export function HourPicker({
             </section>
           </div>
           <div className="picker-summary" aria-live="polite">
-            <span className="muted">Selected time</span>
+            <span className="muted">Selected {fullDay ? "day" : "time"}</span>
             <strong>
               {new Date(target).toLocaleDateString("en", {
                 weekday: "short",
@@ -175,7 +190,10 @@ export function HourPicker({
                 year: "numeric",
                 timeZone: "UTC",
               })}{" "}
-              · {String(hour).padStart(2, "0")}:00 UTC
+              ·{" "}
+              {fullDay
+                ? "00:00–23:00 UTC · 24 composites"
+                : `${String(hour).padStart(2, "0")}:00 UTC`}
             </strong>
           </div>
           {error && (
@@ -188,7 +206,11 @@ export function HourPicker({
               Cancel
             </button>
             <button className="primary" type="submit">
-              {pending ? "Creating…" : "Create composite"}
+              {pending
+                ? "Creating…"
+                : fullDay
+                  ? "Queue 24 composites"
+                  : "Create composite"}
             </button>
           </div>
         </fieldset>

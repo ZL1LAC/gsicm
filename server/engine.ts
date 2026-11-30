@@ -157,6 +157,26 @@ export class Engine {
     profileId: string,
     target = targetTime(new Date(), this.store.settings().pollMinutes),
   ) {
+    return this.enqueueTargets(profileId, [target], false)[0];
+  }
+  enqueueDay(profileId: string, day: string) {
+    const start = new Date(`${day}T00:00:00.000Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      !Number.isFinite(+start) ||
+      start.toISOString().slice(0, 10) !== day
+    )
+      throw new Error("day must be a valid UTC date (YYYY-MM-DD).");
+    return this.enqueueTargets(
+      profileId,
+      Array.from(
+        { length: 24 },
+        (_, hour) => new Date(+start + hour * 3600000),
+      ),
+      true,
+    );
+  }
+  private enqueueTargets(profileId: string, targets: Date[], fullDay: boolean) {
     if (this.stopping) throw new Error("Manager is shutting down.");
     if (this.maintaining)
       throw new Error("Cache cleanup is finishing; retry shortly.");
@@ -168,11 +188,21 @@ export class Engine {
         (j) =>
           j.profileId === profileId && ["queued", "running"].includes(j.status),
       );
-    if (existing) return existing;
+    if (existing) {
+      if (fullDay)
+        throw new Error(
+          "Wait for this profile's queued stitches to finish before starting a full day.",
+        );
+      return [existing];
+    }
     const reasons = blockers(profile, this.store.sources());
     if (reasons.length) throw new Error(reasons.join("; "));
-    const job: Job = {
+    const batchId = fullDay ? randomUUID() : undefined;
+    const jobs = targets.map((target): Job => ({
       id: randomUUID(),
+      ...(batchId
+        ? { batchId, batchDay: targets[0].toISOString().slice(0, 10) }
+        : {}),
       profileId,
       profileName: profile.name,
       targetTime: target.toISOString(),
@@ -180,10 +210,10 @@ export class Engine {
       status: "queued",
       message: "Waiting for compositor",
       logs: "",
-    };
-    this.store.put("jobs", job.id, job);
+    }));
+    for (const job of jobs) this.store.put("jobs", job.id, job);
     void this.drain();
-    return job;
+    return jobs;
   }
   cancel(id: string) {
     const job = this.store.get<Job>("jobs", id);
@@ -246,7 +276,14 @@ export class Engine {
   }
   async drain() {
     if (this.active || this.stopping) return;
-    const job = this.store.list<Job>("jobs").find((j) => j.status === "queued");
+    const job = this.store
+      .list<Job>("jobs")
+      .filter((j) => j.status === "queued")
+      .sort(
+        (a, b) =>
+          a.startedAt.localeCompare(b.startedAt) ||
+          a.targetTime.localeCompare(b.targetTime),
+      )[0];
     if (!job) return;
     const controller = new AbortController();
     this.active = { id: job.id, controller };

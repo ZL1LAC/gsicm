@@ -449,6 +449,17 @@ export async function createApp(
       return res
         .status(409)
         .json({ error: "Wait for source testing or file cleanup to finish." });
+    if (req.body?.day !== undefined) {
+      if (typeof req.body.day !== "string" || req.body.targetTime !== undefined)
+        return res
+          .status(400)
+          .json({ error: "Provide a day or targetTime, not both." });
+      try {
+        return res.json(engine.enqueueDay(req.params.id, req.body.day));
+      } catch (error) {
+        return res.status(400).json({ error: (error as Error).message });
+      }
+    }
     let target: Date | undefined;
     if (req.body?.targetTime !== undefined) {
       target = new Date(req.body.targetTime);

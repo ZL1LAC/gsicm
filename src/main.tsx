@@ -368,7 +368,7 @@ function App() {
             onClick={() => setHourProfile(p)}
           >
             <Icon name="clock" size={15} />
-            Choose hour
+            Choose day / hour
           </button>
         </div>
         {runReason(p) && (
@@ -435,6 +435,50 @@ function App() {
       {feedback(`cancel:${job.id}`)}
     </article>
   );
+  const renderJobThreads = (inProgress: boolean) => {
+    const threads = new Map<string, JobSummary[]>();
+    for (const job of shownJobs) {
+      const key = job.batchId ?? job.id;
+      const thread = threads.get(key) ?? [];
+      thread.push(job);
+      threads.set(key, thread);
+    }
+    return [...threads.entries()].map(([key, jobs]) => {
+      if (jobs.some(active) !== inProgress) return null;
+      if (!jobs[0].batchId) return renderJob(jobs[0]);
+      const ordered = [...jobs].sort((a, b) =>
+        a.targetTime.localeCompare(b.targetTime),
+      );
+      const all = state.jobs.filter((job) => job.batchId === jobs[0].batchId);
+      const finished = all.filter((job) => !active(job)).length;
+      const succeeded = all.filter((job) => job.status === "succeeded").length;
+      return (
+        <article
+          className="panel"
+          key={key}
+          aria-label={`Full day ${jobs[0].batchDay}`}
+        >
+          <h2>
+            {jobs[0].profileName} · Full day {jobs[0].batchDay} UTC
+          </h2>
+          <p role="status">
+            {finished} / {all.length} finished · {succeeded} succeeded ·{" "}
+            {all.filter((job) => job.status === "running").length} running ·{" "}
+            {all.filter((job) => job.status === "queued").length} queued
+          </p>
+          <progress
+            value={finished}
+            max={all.length}
+            aria-label="Full-day progress"
+          />
+          <details open={inProgress}>
+            <summary>Hourly stitches ({jobs.length})</summary>
+            {ordered.map(renderJob)}
+          </details>
+        </article>
+      );
+    });
+  };
   const descriptions: Record<Page, string> = {
     Overview: "Your latest view of Earth, all in one place.",
     Sources: "Connect, inspect, and validate your satellite imagery.",
@@ -1250,7 +1294,7 @@ function App() {
                     <h2>In progress</h2>
                     <span className="muted">Updates automatically</span>
                   </div>
-                  {shownJobs.filter(active).map(renderJob)}
+                  {renderJobThreads(true)}
                 </section>
               )}
               {shownJobs.some((j) => !active(j)) && (
@@ -1261,7 +1305,7 @@ function App() {
                       Previous successful imagery stays available after failures
                     </span>
                   </div>
-                  {shownJobs.filter((j) => !active(j)).map(renderJob)}
+                  {renderJobThreads(false)}
                 </section>
               )}
               {!shownJobs.length && (
@@ -1380,6 +1424,27 @@ function App() {
       {hourProfile && (
         <HourPicker
           name={hourProfile.name}
+          onSubmitDay={async (day) => {
+            try {
+              const jobs = await api<Job[]>(
+                `/profiles/${encodeURIComponent(hourProfile.id)}/run`,
+                "POST",
+                { day },
+              );
+              if (!Array.isArray(jobs) || jobs.length !== 24)
+                throw new Error(
+                  "The running manager does not support full-day stitches yet. Restart the manager and try again.",
+                );
+              await manager.refresh();
+              setNotice("Full-day job queued with 24 hourly stitches");
+              setJobSearch("");
+              setJobFilter("all");
+              navigate("Jobs");
+            } catch (e) {
+              handleError(e);
+              throw e;
+            }
+          }}
           onClose={() => setHourProfile(undefined)}
           onSubmit={async (targetTime) => {
             try {
