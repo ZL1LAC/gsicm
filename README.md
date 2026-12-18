@@ -6,6 +6,8 @@ A local satellite acquisition and Sanchez composition manager for Windows. React
 
 Manually upload the Sanchez distribution into `bin/`, including `Sanchez.exe` and its supporting files and resources. The `bin/` directory is ignored by Git and is not included in GitHub pushes.
 
+The Rust migration is in progress. The current launcher still runs the Node/React application; Rust models and a compatible SQLite store are being introduced incrementally. Run `cargo test --lib` to test the Rust migration slice.
+
 Install **Node.js 24 or newer**, then double-click `Start-GSICM.cmd`. The launcher installs locked dependencies if needed, builds the dashboard, starts a hidden local server, and opens **http://127.0.0.1:3210**. Processing continues after the browser closes. It is not installed as a Windows startup service.
 
 For a visible server with diagnostic logs:

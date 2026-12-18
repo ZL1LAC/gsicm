@@ -89,20 +89,23 @@ export async function createApp(
   const underlays = (await readdir(resources)).filter((f) =>
     /^world\..*\.(jpg|png)$/.test(f),
   );
-  app.get("/api/state", (_req, res) =>
+  app.get("/api/state", (_req, res) => {
+    const sources = store.sources();
+    const profiles = store.profiles();
+    const jobs = store.list<Job>("jobs");
+    const hasPacificProfile = profiles.some(
+      (profile) => profile.id === "pacific-raw",
+    );
     res.json({
-      sources: store.sources(),
-      profiles: store
-        .profiles()
+      sources,
+      profiles: profiles
         .filter(
           (p) =>
-            !store.get("profiles", "pacific-raw") ||
-            !["map", "globe"].includes(p.id),
+            !hasPacificProfile || !["map", "globe"].includes(p.id),
         )
-        .map((p) => ({ ...p, blockers: blockers(p, store.sources()) })),
+        .map((p) => ({ ...p, blockers: blockers(p, sources) })),
       settings: store.settings(),
-      jobs: store
-        .list<Job>("jobs")
+      jobs: jobs
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
         .map(({ logs, ...j }) => j),
       outputs: store
@@ -113,11 +116,11 @@ export async function createApp(
         })),
       underlays,
       activeJob: engine.active?.id,
-      locked: locked(),
+      locked: locked(jobs),
       testingSourceIds: [...testing],
       canRunJobs: !testing.size && !deletingFiles && !engine.maintaining,
-    } satisfies ManagerState),
-  );
+    } satisfies ManagerState);
+  });
   app.post("/api/presets/install", (_req, res) => {
     if (locked())
       return res.status(409).json({ error: "Wait for active operations." });
@@ -280,12 +283,12 @@ export async function createApp(
       store.put("sources", eumetviewPreset.id, eumetviewPreset);
     res.json({ installed: [...presets.map(([id]) => id), eumetviewPreset.id] });
   });
-  const locked = () =>
+  const locked = (jobs?: Job[]) =>
     !!engine.active ||
     engine.maintaining ||
-    store.list<Job>("jobs").some((j) => j.status === "queued") ||
     testing.size > 0 ||
-    deletingFiles;
+    deletingFiles ||
+    (jobs ?? store.list<Job>("jobs")).some((j) => j.status === "queued");
   const testing = new Set<string>();
   let deletingFiles = false;
   app.put("/api/sources/:id", (req, res) => {
